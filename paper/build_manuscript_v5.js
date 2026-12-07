@@ -1,0 +1,415 @@
+/*
+ * 논문 v5 원고 생성 — 국내 학술지형 2단 양식(첫 쪽 1단 제목·저자·초록, 본문 2단, 넓은 표·그림 1단).
+ * 실행: node paper/build_manuscript_v5.js --draft   → paper/manuscript_v5_draft.docx (교수님 중간점검용: 검토 요청 사항, 초안 표시, 생성형 AI 고지)
+ *       node paper/build_manuscript_v5.js --final   → paper/manuscript_v5_final.docx (제출본 서식: 위 세 가지 없음)
+ * 수치는 paper_data_v4.json(v4 분석 결과)에서만 읽는다. v4 대비 바뀐 것: 양식, Ⅱ장(이론적 배경·가설) 신설, 변수 표·연구 모형,
+ * 2개 조합 설계 근거, 생각2(다른 결과변수 모델링) 서술 정정, 가설 검증 요약표, 저자·소속.
+ */
+const fs = require("fs");
+const path = require("path");
+const J = require("./journal_helpers.js");
+const { docx, P, center, H1, H2, H3, item, HL, table, figure, refPara, para, HEAD_FONT, TITLE_FONT, SZ } = J;
+const { Document, Packer, AlignmentType, Paragraph, TextRun } = docx;
+
+const MODE = process.argv.includes("--final") ? "final" : "draft";
+const DRAFT = MODE === "draft";
+const D = JSON.parse(fs.readFileSync(path.join(__dirname, "paper_data_v4.json"), "utf-8"));
+
+// ---------------------------------------------------------------- 숫자 형식·값 찾기 (v4와 같은 정의)
+const n0 = (x) => Number(x).toLocaleString("en-US");
+const f = (x, d = 3) => Number(x).toFixed(d);
+const pct = (x, d = 1) => `${Number(x).toFixed(d)}%`;
+const ci = (lo, hi, d = 3) => `[${f(lo, d)}, ${f(hi, d)}]`;
+const abs = (x, d = 1) => Math.abs(x).toFixed(d);
+const neg = (x, d = 1) => `${x < 0 ? "−" : ""}${Math.abs(x).toFixed(d)}`;
+const cpp = (lo, hi, d = 1) => `[${neg(lo, d)}, ${neg(hi, d)}]`;
+const pv = (p) => (p < 0.001 ? "< .001" : `= ${p.toFixed(3).replace(/^0/, "")}`);
+const one = (arr, pred, what) => { const x = arr.find(pred); if (!x) throw new Error(`없음: ${what}`); return x; };
+const out = (k) => one(D.outcomes, (o) => o.outcome === k, k);
+const y5 = out("y5"), ym = out("y_mood"), y10 = out("y10");
+const rank = (a, b, st = "전체", y = "y5") => one(D.c1_rank, (r) => r.outcome === y && r.stratum === st && r.a === a && r.b === b, `${a}|${b}|${st}|${y}`);
+const pat = (h, s, y = "y5") => one(D.c1_patterns, (r) => r.hypothesis.startsWith(h) && r.outcome === y && r.sport === s, `${h}|${s}|${y}`);
+const conf = (y) => D.c1_confirm.filter((r) => r.outcome === y);
+const inter = (ind) => one(D.e2_inter, (r) => r.indicator === ind && r.spec.startsWith("주"), ind);
+const cell = (ind, g, b) => one(D.e2_cells, (r) => r.indicator === ind && r.spec.startsWith("주") && r.group === g && r.bin === b, `${ind}|${g}|${b}`);
+const rev = (ind, b, comp) => one(D.e2_reversal, (r) => r.indicator === ind && r.spec.startsWith("주") && r.dis_bin === b && r.compare_to === comp, `${ind}|${b}`);
+const dec = (ind) => one(D.e2_dec, (r) => r.indicator === ind && r.spec.startsWith("주") && r.method === "연령 표준화 분포", ind);
+const orF = (name, level) => one(D.e1_or, (r) => r.name === name && r.level === level, `${name}=${level}`);
+const orT = (o) => `OR ${f(o.OR, 2)}, 95% CI ${ci(o.OR_low, o.OR_high, 2)}`;
+const cross = (tr, ev) => one(D.c2_cross, (r) => r.train_target === tr && r.eval_target === ev, `${tr}>${ev}`);
+const imb = (t, m) => one(D.c2_imbalance, (r) => r.target === t && r.method === m, `${t}|${m}`);
+const cnt5 = one(D.e1_count_summary, (r) => r.score === "주 분석", "count");
+const SPORT = { walk: "걷기 실천", aerobic: "중강도 이상 유산소 신체활동", strength: "근력운동 주 2일 이상", pa_guide: "신체활동 권고 충족" };
+const LIFE = { tobacco: "담배제품 미사용", alcohol: "고위험음주 아님", breakfast: "아침식사 주 5회 이상", social: "사회적 연결", brushing: "저녁 후·잠자기 전 칫솔질" };
+const SPORTS = Object.keys(SPORT), LIVES = Object.keys(LIFE);
+const NM = { walk: "걷기", pa_guide: "권고 충족", strength: "근력", aerobic: "유산소", tobacco: "담배 미사용", alcohol: "절주", breakfast: "아침식사", social: "사회적 연결", brushing: "칫솔질" };
+
+const ws = rank("walk", "social");
+const wsMood = rank("walk", "social", "전체", "y_mood"), ws10 = rank("walk", "social", "전체", "y10");
+const p2w = pat("P2", "walk"), p2w10 = pat("P2", "walk", "y10"), p2wm = pat("P2", "walk", "y_mood");
+const p2others = ["aerobic", "strength", "pa_guide"].map((s) => pat("P2", s));
+const p1 = SPORTS.map((s) => pat("P1", s));
+const c5 = conf("y5"), bestC = [...c5].sort((a, b) => a.p - b.p)[0];
+const inc = inter("income"), liv = inter("livelihood"), foo = inter("food");
+const xA = cross("y5", "y_mood"), xB = cross("y_mood", "y5"), xAA = cross("y5", "y5"), xBB = cross("y_mood", "y_mood");
+const so = D.c2_shap_overlap;
+const walkRank = LIVES.map((x) => rank("walk", x)).sort((a, b) => a.joint - b.joint);
+const RP = D.r_pairs.filter((r) => r.outcome === "y5").sort((a, b) => a.rank_all - b.rank_all);
+const bestSportPair = RP.find((r) => r.kind === "운동+일반");
+const nGenBefore = RP.filter((r) => r.rank_all < bestSportPair.rank_all).length;
+const RBF = D.r_by_factor.filter((r) => r.outcome === "y5" && r.rank_in_x != null);
+const RBFm = D.r_by_factor.filter((r) => r.outcome === "y_mood" && r.rank_in_x != null);
+const sportBest = (rows, x) => Math.min(...rows.filter((r) => r.x === x && r.partner_is_sport).map((r) => r.rank_in_x));
+const sportBestRanks = LIVES.map((x) => sportBest(RBF, x)), sportBestRanksM = LIVES.map((x) => sportBest(RBFm, x));
+const bfTest = (x) => one(D.r_by_factor, (r) => r.outcome === "y5" && r.x === x && r.rank_in_x == null && String(r.partner_label).startsWith("운동 최고"), x);
+const bfDiffs = LIVES.map((x) => bfTest(x).joint);
+const walkTie = one(D.r_by_factor, (r) => r.outcome === "y5" && r.x === "walk" && String(r.partner_label).includes("2위"), "walk tie");
+const RI = D.r_income.filter((r) => r.outcome === "y5").sort((a, b) => a.gap - b.gap);
+const RIm = D.r_income.filter((r) => r.outcome === "y_mood").sort((a, b) => a.gap - b.gap);
+const nSportTop7 = RI.slice(0, 7).filter((r) => r.kind === "운동+일반").length;
+const nSportTop7m = RIm.slice(0, 7).filter((r) => r.kind === "운동+일반").length;
+const wsI = one(RI, (r) => r.a === "walk" && r.b === "social", "walk+social income");
+const topLow = [...RI].sort((a, b) => a.low_joint - b.low_joint)[0];
+const tGap = one(D.r_income_tests, (t) => t.outcome === "y5" && t.measure.startsWith("소득") && t.other === wsI.pair, "gap test");
+const tLow = one(D.r_income_tests, (t) => t.outcome === "y5" && t.measure.startsWith("하위") && t.other === wsI.pair, "low test");
+const meanBy = (rows, kind, col) => { const q = rows.filter((r) => r.kind === kind); return q.reduce((a, r) => a + r[col], 0) / q.length; };
+const PV = (k) => one(D.r_prev, (r) => r.factor === k, k);
+const SPORTKEYS = ["walk", "aerobic", "strength", "pa_guide"];
+const avg = (q, col) => q.reduce((a, r) => a + r[col], 0) / q.length;
+const socP = RI.filter((r) => r.a === "social" || r.b === "social").map((r) => ({ ...r, partner: r.a === "social" ? r.b : r.a })).sort((a, b) => a.gap - b.gap);
+const gapSportSoc = avg(socP.filter((r) => SPORTKEYS.includes(r.partner)), "gap"), gapGenSoc = avg(socP.filter((r) => !SPORTKEYS.includes(r.partner)), "gap");
+const ML = D.e1_ml_domains;
+const mlFull = ML.find((m) => m.kind === "전체"), mlBase = ML.find((m) => m.kind === "기준");
+const mlSolo = ML.filter((m) => m.kind === "단독").sort((a, b) => b.dAP - a.dAP), mlUniq = ML.filter((m) => m.kind === "고유").sort((a, b) => b.dAP - a.dAP);
+const C3 = D.c3_models;
+const m1 = C3.find((m) => m.model.startsWith("M1")), m2 = C3.find((m) => m.model.startsWith("M2")), m3 = C3.find((m) => m.model.startsWith("M3"));
+const vt = D.e1_variable_tests;
+
+// ---------------------------------------------------------------- 참고문헌 (APA 7, 국문 먼저, 모두 서지 확인)
+const REFS_KO = [
+  "보건복지부. (2026). 제6차 국민건강증진종합계획(Health Plan 2030, 2026~2030). https://www.mohw.go.kr/menu.es?mid=a10706010100",
+  "질병관리청. (2025). 지역사회건강조사 2025년 원시자료 이용지침서. 질병관리청.",
+];
+const REFS_EN = [
+  "Engel, G. L. (1977). The need for a new medical model: A challenge for biomedicine. Science, 196(4286), 129–136. https://doi.org/10.1126/science.847460",
+  "Gordon, B. R., McDowell, C. P., Hallgren, M., Meyer, J. D., Lyons, M., & Herring, M. P. (2018). Association of efficacy of resistance exercise training with depressive symptoms: Meta-analysis and meta-regression analysis of randomized clinical trials. JAMA Psychiatry, 75(6), 566–576. https://doi.org/10.1001/jamapsychiatry.2018.0572",
+  "Holtermann, A., Krause, N., van der Beek, A. J., & Straker, L. (2018). The physical activity paradox: Six reasons why occupational physical activity (OPA) does not confer the cardiovascular health benefits that leisure time physical activity does. British Journal of Sports Medicine, 52(3), 149–150. https://doi.org/10.1136/bjsports-2017-097965",
+  "Kroenke, K., Spitzer, R. L., & Williams, J. B. W. (2001). The PHQ-9: Validity of a brief depression severity measure. Journal of General Internal Medicine, 16(9), 606–613. https://doi.org/10.1046/j.1525-1497.2001.016009606.x",
+  "Link, B. G., & Phelan, J. (1995). Social conditions as fundamental causes of disease. Journal of Health and Social Behavior, (Extra Issue), 80–94.",
+  "Lorant, V., Deliège, D., Eaton, W., Robert, A., Philippot, P., & Ansseau, M. (2003). Socioeconomic inequalities in depression: A meta-analysis. American Journal of Epidemiology, 157(2), 98–112. https://doi.org/10.1093/aje/kwf182",
+  "Lumley, T. (2004). Analysis of complex survey samples. Journal of Statistical Software, 9(8), 1–19. https://doi.org/10.18637/jss.v009.i08",
+  "Lundberg, S. M., Erion, G., Chen, H., DeGrave, A., Prutkin, J. M., Nair, B., Katz, R., Himmelfarb, J., Bansal, N., & Lee, S.-I. (2020). From local explanations to global understanding with explainable AI for trees. Nature Machine Intelligence, 2(1), 56–67. https://doi.org/10.1038/s42256-019-0138-9",
+  "Noetel, M., Sanders, T., Gallardo-Gómez, D., Taylor, P., del Pozo Cruz, B., van den Hoek, D., Smith, J. J., Mahoney, J., Spathis, J., Moresi, M., Pagano, R., Pagano, L., Vasconcellos, R., Arnott, H., Varley, B., Parker, P., Biddle, S., & Lonsdale, C. (2024). Effect of exercise for depression: Systematic review and network meta-analysis of randomised controlled trials. BMJ, 384, e075847. https://doi.org/10.1136/bmj-2023-075847",
+  "Pearce, M., Garcia, L., Abbas, A., Strain, T., Schuch, F. B., Golubic, R., Kelly, P., Khan, S., Utukuri, M., Laird, Y., Mok, A., Smith, A., Tainio, M., Brage, S., & Woodcock, J. (2022). Association between physical activity and risk of depression: A systematic review and meta-analysis. JAMA Psychiatry, 79(6), 550–559. https://doi.org/10.1001/jamapsychiatry.2022.0609",
+  "Prokhorenkova, L., Gusev, G., Vorobev, A., Dorogush, A. V., & Gulin, A. (2018). CatBoost: Unbiased boosting with categorical features. In Advances in Neural Information Processing Systems 31 (pp. 6638–6648).",
+  "Ross, C. E., & Mirowsky, J. (2006). Sex differences in the effect of education on depression: Resource multiplication or resource substitution? Social Science & Medicine, 63(5), 1400–1413.",
+  "Schuch, F. B., Vancampfort, D., Firth, J., Rosenbaum, S., Ward, P. B., Silva, E. S., Hallgren, M., Ponce De Leon, A., Dunn, A. L., Deslandes, A. C., Fleck, M. P., Carvalho, A. F., & Stubbs, B. (2018). Physical activity and incident depression: A meta-analysis of prospective cohort studies. American Journal of Psychiatry, 175(7), 631–648. https://doi.org/10.1176/appi.ajp.2018.17111194",
+  "van den Goorbergh, R., van Smeden, M., Timmerman, D., & Van Calster, B. (2022). The harm of class imbalance corrections for risk prediction models: Illustration and simulation using logistic regression. Journal of the American Medical Informatics Association, 29(9), 1525–1534. https://doi.org/10.1093/jamia/ocac093",
+  "VanderWeele, T. J., & Knol, M. J. (2014). A tutorial on interaction. Epidemiologic Methods, 3(1), 33–72. https://doi.org/10.1515/em-2013-0005",
+  "von Elm, E., Altman, D. G., Egger, M., Pocock, S. J., Gøtzsche, P. C., Vandenbroucke, J. P., & STROBE Initiative. (2007). The Strengthening the Reporting of Observational Studies in Epidemiology (STROBE) statement: Guidelines for reporting observational studies. PLoS Medicine, 4(10), e296. https://doi.org/10.1371/journal.pmed.0040296",
+  "World Health Organization. (2020). WHO guidelines on physical activity and sedentary behaviour. World Health Organization.",
+  "Zhang, Y.-B., Chen, C., Pan, X.-F., Guo, J., Li, Y., Franco, O. H., Liu, G., & Pan, A. (2021). Associations of healthy lifestyle and socioeconomic status with mortality and incident cardiovascular disease: Two prospective cohort studies. BMJ, 373, n604. https://doi.org/10.1136/bmj.n604",
+  "Zhao, Y., Yang, L., Sahakian, B. J., Langley, C., Zhang, W., Kuo, K., Li, Z., Gan, Y., Li, Y., Zhao, Y., Yu, J., Feng, J., & Cheng, W. (2023). The brain structure, immunometabolic and genetic mechanisms underlying the association between lifestyle and depression. Nature Mental Health, 1(10), 736–750. https://doi.org/10.1038/s44220-023-00120-1",
+];
+
+// ---------------------------------------------------------------- 블록 쌓기: col2(...)는 2단 본문, col1(...)은 1단(표·그림·첫 쪽)
+const BLOCKS = [];
+const push = (cols, items, newPage = false, plain = false) => {
+  const last = BLOCKS[BLOCKS.length - 1];
+  if (last && last.cols === cols && !newPage && !!last.plain === plain) last.children.push(...items);
+  else BLOCKS.push({ cols, newPage, plain, children: [...items] });
+};
+const col2 = (...items) => push(2, items.flat());
+const col1 = (...items) => push(1, items.flat());
+const onePage = (...items) => push(1, items.flat(), true);
+const plainPage = (...items) => push(1, items.flat(), true, true); // 표지·검토 요청: 머리글·쪽 번호 없음
+const col2New = (...items) => push(2, items.flat(), true); // 본문 첫 쪽(제목·초록 쪽 다음 쪽부터)
+
+const TITLE = "운동 및 생활요인 조합과 성인 우울 증상의 관련성: 소득 계층 간 차이와 경제적 역전점";
+const SUB = "— 2025년 지역사회건강조사 자료를 이용하여 —";
+const ETITLE = "Exercise–Lifestyle Combinations and Depressive Symptoms Among Korean Adults: Differences by Income Level and Economic Reversal Points";
+const AUTHORS = "김대영 · 이예람 · 정승엽 · 채연지 · 최재훈";
+const AFFIL = "한국외국어대학교 글로벌스포츠산업학부";
+const RUNNING_ODD = "운동 및 생활요인 조합과 성인 우울 증상의 관련성";
+const RUNNING_EVEN = "한국외국어대학교 글로벌스포츠산업학부. 2026, 스포츠융합산업프로젝트실습 최종 연구논문";
+
+// ================================================================ 표지(머리글·쪽 번호 없음)
+plainPage(
+  para([""], { before: 2600 }),
+  center([{ t: "운동 및 생활요인 조합과", b: true, font: TITLE_FONT, size: 40 }], { line: 300, after: 60 }),
+  center([{ t: "성인 우울 증상의 관련성", b: true, font: TITLE_FONT, size: 40 }], { line: 300, after: 200 }),
+  center([{ t: "소득 계층 간 차이와 경제적 역전점", font: TITLE_FONT, size: 28 }], { after: 120 }),
+  center([{ t: SUB, font: HEAD_FONT, size: 22 }], { after: 360 }),
+  center([{ t: ETITLE, i: true, size: 20 }], { after: 2400, line: 280 }),
+  center([{ t: "S01418201 스포츠융합산업프로젝트실습", font: HEAD_FONT, size: 22 }], { after: 80 }),
+  center([{ t: "담당 교수: 박성희 교수 외 팀티칭", font: HEAD_FONT, size: 22 }], { after: 600 }),
+  center([{ t: AFFIL, font: HEAD_FONT, size: 22 }], { after: 120 }),
+  center([{ t: AUTHORS, b: true, font: HEAD_FONT, size: 24 }], { after: 0 }),
+);
+
+// ================================================================ 검토 요청 사항(초안 전용)
+if (DRAFT) {
+  plainPage(
+    center([{ t: "검토 요청 사항", b: true, font: HEAD_FONT, size: 30 }], { after: 80 }),
+    center([{ t: "S01418201 스포츠융합산업프로젝트실습 · 최종 발표 전 중간점검용 초안", font: HEAD_FONT, size: 18, color: "404040" }], { after: 240 }),
+    P([{ t: "이 원고는 중간 프로포절(2026년 10월 29일)의 피드백, 즉 스포츠 분야와의 관련성 강화와 PHQ-9 5점 기준 적용을 반영한 초안입니다. 최종 발표 전에 아래 사항에 대해 의견을 주시면 반영하겠습니다." }], { after: 160 }),
+    H2("중간 프로포절 대비 변경 사항"),
+    item("1.", "결과변수를 PHQ-9 10점 이상(유병률 3.8%)에서 5점 이상(16.3%)으로 바꾸고, 10점 기준은 민감도 분석으로 남겼습니다."),
+    item("2.", "연구의 중심 질문을 운동(걷기·유산소·근력·신체활동 권고 충족)과 일반 생활요인의 조합으로 옮겼습니다."),
+    item("3.", "다수 비교의 우연 양성을 줄이기 위해 표본을 탐색 세트와 확인 세트로 나누어, 탐색에서 고른 후보만 확인 세트에서 검정했습니다."),
+    item("4.", "PHQ-9가 아닌 우울 지표(우울감 경험)로 예측 모델을 따로 학습해 비교했습니다.", { after: 160 }),
+    H2("특히 검토를 부탁드리는 부분"),
+    item("①", [{ t: "핵심 메시지의 해석 수준", b: true }, ": 운동이 포함된 조합은 전체 효과로는 30개 조합 중 최고 8위이지만, 소득 하위층에서 효과가 커지는 정도로는 상위권(2~7위)에 집중되었습니다. 이를 \"운동 조합의 가치는 효과 크기보다 형평성에 있다\"로 정리한 것이 결과에 비추어 적절한지(Ⅳ장 3절, 〈표 3〉, 〈그림 5〉)."]),
+    item("②", [{ t: "불리한 결과의 제시 방식", b: true }, ": \"운동과 짝지을 때만 특별히 효과가 커지는 생활요인\"이 확인 세트에서 확인되지 않은 결과와, 운동이 일반 생활요인보다 약한 짝이라는 결과를 본문에 함께 제시하였습니다. 이 구성이 적절한지(Ⅳ장 2절)."]),
+    item("③", [{ t: "방법론의 수준", b: true }, ": 탐색·확인 분할과 Holm 보정으로 다수 비교를 다룬 방식이 석사 수준 논문으로서 충분한지(Ⅲ장 4절)."]),
+    item("④", [{ t: "예측 모델(RQ4)의 위치", b: true }, ": 예측 모델 분석을 본문에 둘지, 부록으로 옮겨 조합·형평성 분석에 집중할지."]),
+    item("⑤", [{ t: "가설 구성", b: true }, ": H1~H4의 구성과 지지·기각 판정(〈표 5〉)이 적절한지."], { after: 200 }),
+    P([{ t: "원고의 수치는 모두 분석 코드에서 자동으로 옮겨 적었으며, 원자료와 개인 단위 결과는 이용 규정에 따라 공개하지 않습니다.", size: SZ.note, color: "404040" }], { noIndent: true }),
+  );
+}
+
+// ================================================================ 첫 쪽(1단): 제목·저자·초록
+onePage(
+  center([{ t: "운동 및 생활요인 조합과 성인 우울 증상의 관련성:", b: true, font: TITLE_FONT, size: SZ.title }], { before: 400, after: 40, line: 320 }),
+  center([{ t: "소득 계층 간 차이와 경제적 역전점", b: true, font: TITLE_FONT, size: SZ.title }], { after: 80, line: 320 }),
+  center([{ t: SUB, font: HEAD_FONT, size: SZ.etitle }], { after: 120 }),
+  center([{ t: ETITLE, i: true, size: SZ.etitle }], { after: 200, line: 280 }),
+  center([{ t: AUTHORS, b: true, size: SZ.author }], { after: 40 }),
+  center([{ t: AFFIL, size: 18 }], { after: 240 }),
+);
+const absPara = (label, parts) => para([{ t: label, b: true, font: HEAD_FONT, size: SZ.abs }, ...[].concat(parts).map((p) => (typeof p === "string" ? { t: p, size: SZ.abs } : { ...p, size: SZ.abs }))],
+  { noIndent: true, indent: { left: 400, right: 400 }, line: 270, after: 60 });
+col1(
+  center([{ t: "국문초록", b: true, font: HEAD_FONT, size: 20 }], { after: 80 }),
+  absPara("목적: ", "운동은 우울 증상과 관련된 대표적인 생활요인이지만 실제로는 다른 생활습관과 함께 실천된다. 이 연구는 운동을 어떤 생활요인과 함께할 때 우울 증상 유병률이 낮은지, 그 관련이 경제적으로 불리한 집단에서 더 큰지를 검토하였다."),
+  absPara("방법: ", `2025년 지역사회건강조사 성인 ${n0(y5.n)}명을 분석한 횡단면 연구이다. 주 결과는 PHQ-9 5점 이상(가중 ${pct(y5.weighted_pct)})이다. 운동 요인 4개와 일반 생활요인 5개로 만든 1:1 조합마다 조사설계 로지스틱 회귀로 조정 유병률을 추정하였다. 가구 단위로 나눈 탐색 세트에서 후보를 고르고 확인 세트에서 Holm 보정으로 검정하였다.`),
+  absPara("결과: ", `걷기와 사회적 연결을 함께 충족한 집단의 조정 유병률은 ${pct(ws.p11)}로 둘 다 충족하지 않은 집단(${pct(ws.p00)})보다 ${abs(ws.joint)}%p 낮았고, 이 차이는 소득 하위 20%에서 ${abs(p2w.value_1)}%p, 상위 20%에서 ${abs(p2w.value_2)}%p였다(차이 ${neg(p2w.contrast)}%p, Holm p ${pv(p2w.p_holm)}). 운동이 포함된 조합은 전체 효과로는 30개 중 최고 ${bestSportPair.rank_all}위였으나, 소득 계층 간 차이로는 상위 7개 중 ${nSportTop7}개를 차지하였다. 생활요인을 5개 이상 충족한 소득 하위 집단은 생활요인이 적은 상위 집단보다 유병률이 낮았다(역전).`),
+  absPara("결론: ", "운동은 가장 강한 생활요인은 아니지만 다른 생활요인과 독립적으로 더해지며, 사회적 연결·규칙적 식사와 함께할 때 경제적 취약계층에서 관련이 크게 커졌다. 운동 조합의 가치는 효과의 크기보다 형평성에 있으며, 취약계층을 우선하는 '함께 걷기' 프로그램을 제언한다."),
+  absPara("주요어: ", "우울 증상, 운동, 걷기, 사회적 연결, 건강 형평성, 지역사회건강조사"),
+);
+
+// ================================================================ Ⅰ. 서론 (제목·초록 쪽 다음 쪽부터 2단)
+col2New(
+  H1("Ⅰ. 서론"),
+  P("우울은 단일 원인보다 신체·심리·사회·경제적 조건이 함께 관련되는 복합 현상이다(Engel, 1977). 신체활동은 그중 바꿀 수 있는 대표 요인으로, 우울 발생 위험 감소와 일관되게 관련되며(Schuch et al., 2018), 활동이 거의 없는 상태에서 조금 늘릴 때 위험 감소가 가장 크다(Pearce et al., 2022)."),
+  P("그러나 운동은 혼자 실천되지 않는다. 사람들은 흡연·음주·식생활·사회적 관계 같은 다른 생활습관과 함께 운동을 하거나 하지 않는다. 건강 생활요인을 많이 실천할수록 우울 위험이 낮다는 결합 연구(Zhao et al., 2023)는 있으나, 운동을 어떤 생활요인과 함께할 때 우울 증상과의 관련이 큰지를 직접 비교한 연구는 드물다."),
+  P("또한 사회경제적 지위가 낮을수록 우울이 흔하다(Lorant et al., 2003). 같은 생활습관의 조합이라도 그 관련이 경제 수준에 따라 다르다면, 스포츠 프로그램과 공중보건 정책은 누구를 우선 대상으로 할지 다시 생각해야 한다. 이 연구는 한국 성인 대표 표본을 이용해 다음 네 가지 연구 질문에 답하고자 한다."),
+  item("RQ1.", "어느 생활 영역이 우울 증상과 관련되는가?"),
+  item("RQ2.", "운동은 어떤 생활요인과 함께할 때 우울 증상과의 관련이 큰가?"),
+  item("RQ3.", "운동 및 생활요인 조합의 관련은 경제적으로 불리한 집단에서 더 큰가? 생활요인을 충분히 실천하면 불리 집단의 유병률이 유리 집단보다 낮아지는가?"),
+  item("RQ4.", "생활 정보로 학습한 예측 모델은 PHQ-9가 아닌 우울 지표에도 적용되며, 운동 조합 정보를 강조하면 예측이 나아지는가?", { after: 80 }),
+);
+
+// ================================================================ Ⅱ. 이론적 배경
+col2(
+  H1("Ⅱ. 이론적 배경 및 연구 가설"),
+  H2("1. 운동·신체활동과 우울"),
+  P("전향적 코호트 연구를 종합한 메타분석에서 신체활동은 연령과 지역에 관계없이 우울 발생 위험 감소와 관련되었다(Schuch et al., 2018). 신체활동량과 우울 위험의 관계는 곡선형으로, 권고량의 절반 수준만 실천해도 위험 감소의 상당 부분이 나타났다(Pearce et al., 2022). 운동 종류별로는 걷기·조깅·요가·근력운동이 우울 증상을 줄였고(Noetel et al., 2024), 근력운동만 모은 메타분석에서도 중간 크기의 감소가 있었다(Gordon et al., 2018). 세계보건기구는 성인에게 주 150~300분의 중강도 유산소 활동과 주 2일 이상의 근력운동을 권고한다(World Health Organization, 2020)."),
+  H2("2. 건강 생활요인의 결합"),
+  P("우울과 관련된 생활요인은 신체활동 외에도 흡연, 음주, 식생활, 수면, 좌식행동, 사회적 연결이 있다. Zhao 등(2023)은 이 요인들을 많이 실천할수록 우울 위험이 단계적으로 낮아짐을 보였다. 그러나 결합 연구는 대부분 실천한 요인의 개수를 세는 방식이어서, 어떤 요인끼리의 조합이 특히 유리한지는 알려주지 않는다. 두 요인의 결합은 각 요인의 관련이 그대로 더해지는 경우와, 함께할 때 추가로 더 낮아지는 시너지(가법 상호작용)가 있는 경우로 나눌 수 있다(VanderWeele & Knol, 2014)."),
+  H2("3. 사회경제적 불리와 생활요인: 자원 대체와 근본 원인"),
+  P("자원 대체 가설은 다른 자원이 부족한 집단에서 하나의 자원이 건강에 주는 이점이 더 크다고 본다(Ross & Mirowsky, 2006). 이에 따르면 건강한 생활습관의 이점은 경제적으로 불리한 집단에서 더 클 수 있다. 반면 근본 원인 이론은 사회경제적 조건이 개별 위험요인을 바꾸어도 건강 격차를 재생산한다고 보아(Link & Phelan, 1995), 생활습관만으로는 격차가 해소되지 않을 가능성을 시사한다. 영국과 미국의 코호트에서는 사회경제적 지위와 건강 생활습관이 사망·심혈관질환과 각각 관련되었으나 생활습관이 격차를 일부만 설명하였다(Zhang et al., 2021)."),
+  H2("4. 연구 가설"),
+  P("이상의 논의를 바탕으로 다음 가설을 설정하였다. H2b는 운동의 특이성을 묻는 탐색적 가설이며, H3a의 구체적 조합(걷기 + 사회적 연결)은 탐색 세트에서 정하고 확인 세트에서 검정하였다(Ⅲ장 4절)."),
+  item("H1.", "인구·경제·신체건강·건강행태·사회관계·생활환경·의료접근 영역은 각각 다른 영역과 독립적으로 우울 증상과 관련될 것이다."),
+  item("H2a.", "운동 요인과 일반 생활요인을 함께 충족한 집단은 둘 다 충족하지 않은 집단보다 우울 증상 유병률이 낮을 것이다."),
+  item("H2b.", "일반 생활요인 가운데 운동과 결합할 때 다른 생활요인과 결합할 때보다 시너지가 큰 요인이 있을 것이다."),
+  item("H3a.", "운동 및 생활요인 조합의 우울 증상 감소는 경제적으로 불리한 집단에서 더 클 것이다(자원 대체)."),
+  item("H3b.", "불리 집단도 건강 생활요인을 충분히 실천하면 생활요인이 적은 유리 집단보다 우울 증상 유병률이 낮아지는 역전점이 있을 것이다."),
+  item("H4a.", "생활 정보로 학습한 예측 모델은 PHQ-9가 아닌 우울 지표도 무작위보다 잘 예측하고, 두 지표에서 비슷한 위험요인을 사용할 것이다."),
+  item("H4b.", "운동 조합 정보를 강조하면 예측 성능이 향상될 것이다.", { after: 80 }),
+);
+
+// ================================================================ Ⅲ. 연구방법
+col2(
+  H1("Ⅲ. 연구방법"),
+  H2("1. 연구 자료와 대상"),
+  P(`2025년 지역사회건강조사 원시자료(질병관리청, 2025)에서 PHQ-9 총점을 산출할 수 있는 만 19세 이상 성인 ${n0(y5.n)}명을 분석하였다. 모든 분석에 층, 집락(조사지점), 개인 가중치를 반영하였다(Lumley, 2004). 표본은 가구 단위로 탐색 세트(184,762명)와 확인 세트(46,528명)로 나누었으며, 보고는 STROBE 지침(von Elm et al., 2007)을 따랐다.`),
+  H2("2. 변수"),
+  P(`종속변수는 PHQ-9 총점 5점 이상(경도 이상 우울 증상; Kroenke et al., 2001)이다. 결과의 견고성을 보기 위해 PHQ-9와 다른 문항인 최근 1년 우울감 경험과, 기존 기준인 PHQ-9 10점 이상을 확인용 결과로 썼다. 세 지표의 가중 유병률은 ${pct(y5.weighted_pct)}, ${pct(ym.weighted_pct)}, ${pct(y10.weighted_pct)}였다.`),
+  P("독립변수는 실천 여부를 0과 1로 나타낸 지표 9개이다(〈표 1〉). 운동 요인 4개는 지역사회건강조사 지침서와 세계보건기구 권고의 공식 정의를 따랐다. 일반 생활요인 5개는 개인이 바꿀 수 있는 행동이면서 우울 관련 생활 영역(Zhao et al., 2023)과 국민건강증진종합계획의 건강생활 실천 분야(보건복지부, 2026)에 속하고, 공식 충족 기준이 있는 문항을 영역당 하나씩 골랐다. 우울 증상과 개념이 겹치는 수면은 제외하였다."),
+  P("조절변수는 경제 수준으로, 가구원 수를 반영한 균등화 소득의 가중 5분위에서 하위 20%와 상위 20%를 비교하였다(보조 지표: 기초생활수급, 가구 식품 불안정). 통제변수는 인구(연령, 성별, 교육, 혼인, 세대유형), 경제(소득, 수급, 식품안정성, 직업), 신체건강(BMI, 인지 체형, 고혈압, 당뇨, 골다공증, 구강건강, 저작불편, 낙상, 사고) 변수이다."),
+);
+col1(table({
+  title: "독립변수(실천 지표 9개)의 정의",
+  head: ["구분", "지표", "충족 기준", "충족률(전체 / 소득 하위 / 상위)"],
+  rows: [...SPORTS.map((k) => ["운동", SPORT[k], {
+    walk: "주 5일 이상, 1일 30분 이상 걷기", aerobic: "고강도 주 3일×20분 이상 또는 중강도 주 5일×30분 이상",
+    strength: "근력운동 주 2일 이상", pa_guide: "(걷기 또는 중강도 이상 유산소) 그리고 근력운동" }[k],
+    `${f(PV(k)["전체"], 1)} / ${f(PV(k)["소득 하위 20%"], 1)} / ${f(PV(k)["소득 상위 20%"], 1)}`]),
+  ...LIVES.map((k) => ["일반 생활요인", LIFE[k], {
+    tobacco: "궐련·전자담배 모두 현재 사용하지 않음", alcohol: "지침서 고위험음주 기준에 해당하지 않음", breakfast: "아침식사 주 5회 이상",
+    social: "1인 가구, 친척·친구 연락 월 1회 이하, 이웃 경조사 불참 중 0~1개", brushing: "저녁식사 후 또는 잠자기 전 칫솔질" }[k],
+    `${f(PV(k)["전체"], 1)} / ${f(PV(k)["소득 하위 20%"], 1)} / ${f(PV(k)["소득 상위 20%"], 1)}`])],
+  widths: [1.3, 2.4, 4.2, 2.3],
+  note: "충족률은 가중 비율(%). 소득은 균등화 소득의 가중 5분위.",
+}));
+col2(
+  H2("3. 연구 모형"),
+  P("연구 모형은 〈그림 1〉과 같다. 실천 지표 9개에서 두 개씩 짝지은 조합이 독립변수이며, 각 조합은 둘 다 충족, 한쪽만 충족(두 가지), 둘 다 미충족의 네 칸으로 나뉜다. 경제 수준이 조합과 우울 증상의 관련 크기를 바꾸는지를 조절효과로 보았다."),
+);
+col1(figure({ file: "v5/fig_model.png", title: "연구 모형", widthIn: 5.0 }));
+col2(
+  H2("4. 분석 방법"),
+  H3("1) 조합 분석(H2)"),
+  P("두 요인 A, B의 조합마다 우울 증상 ~ A + B + A×B + 통제변수의 조사설계 로지스틱 회귀를 적합하고, 표본 전체의 공변량 분포로 표준화한 네 칸의 조정 유병률을 구하였다. 결합 감소는 둘 다 충족과 둘 다 미충족의 유병률 차이(%p), 시너지는 가법 상호작용(차이의 차이)이다."),
+  P("조합은 모두 두 요인의 1:1 조합으로 맞추었다. 조합의 크기를 같게 해야 순위 차이가 실천한 요인의 개수가 아니라 어떤 요인끼리 묶였는지에서 나오며, 두 요인이어야 각 요인의 몫과 시너지를 네 칸으로 분리할 수 있다. 세 요인 이상의 조합은 칸이 작아지고 비교 수가 크게 늘어난다(9개 중 3개 조합 84개). 많이 실천할수록 낮아지는 개수 효과는 생활요인 개수 분석(0~6개)에서 따로 보았다. 운동 요인끼리의 조합은 정의가 겹쳐(권고 충족은 근력운동을 포함) 제외하였고, 그 결과 조합은 30개이다."),
+  H3("2) 탐색과 확인"),
+  P(`다수 비교의 우연 양성을 줄이기 위해 탐색 세트에서는 운동 정의 7개, 생활요인 8개, 층 9개(전체, 성별, 연령대, 소득 집단), 결과 2개를 조합한 ${n0(D.c1_n_specs)}개 대비를 모두 계산해 기록하였다. 미리 정한 규칙(PHQ-9 5점 대비가 음수이고 p < .05이며 우울감 경험에서도 같은 방향)을 통과한 상위 5개 후보와, 탐색 중 관찰한 패턴(운동 + 사회적 연결의 소득 집단 차이)만 확인 세트에서 한 번 검정하고 Holm 보정하였다. 서로 다른 모형에 걸친 대비의 분산은 각 모형 추정량의 영향함수를 집락 단위로 합산한 테일러 선형화로 구하였다.`),
+  H3("3) 경제적 역전점(H3b)"),
+  P("경제 불리 지표 3개와 생활요인 개수(신체활동 권고 + 일반 생활요인 5개, 0~2/3/4/5/6개)의 교차 칸 조정 유병률을 구하였다. 역전 ①은 불리 집단이 생활요인 0~2개인 유리 집단보다 유의하게 낮아지는 첫 단계, 역전 ②는 유리 집단 전체 평균보다 유의하게 낮아지는 첫 단계이다."),
+  H3("4) 예측 모델(H1, H4)"),
+  P(`CatBoost(Prokhorenkova et al., 2018)를 고정 하이퍼파라미터로 53개 변수에 학습하였다. 입력에는 PHQ 문항과 증상근접 변수(스트레스, 수면, 주관적 건강 등)가 없다. H1은 인구 정보에 각 영역을 더하거나 전체에서 빼서 시험셋 average precision(AP)의 변화를 보았다. 결과를 PHQ-9로 정의하면 9문항을 직접 묻는 것으로 충분하다는 문제가 있으므로, H4a에서는 PHQ-9와 다른 문항인 우울감 경험을 결과로 하는 모델을 따로 학습하였다. 원자료에는 우울증 진단 문항이 없어 진단을 결과로 쓸 수는 없었다. 우울감 경험은 양성 비율이 ${pct(ym.weighted_pct)}로 불균형하므로 보정 없음, 클래스 가중치, SMOTE-NC 오버샘플링을 학습셋에만 적용해 비교하였다(van den Goorbergh et al., 2022). H4b는 탐색 세트에서 결합 감소가 큰 운동 조합 두 개를 지시변수로 추가하거나 특성 가중치로 강조한 모델을 비교하였다. 변수 기여는 SHAP으로 보았다(Lundberg et al., 2020).`),
+);
+
+// ================================================================ Ⅳ. 연구결과
+col2(
+  H1("Ⅳ. 연구결과"),
+  H2("1. 생활 영역별 관련(H1)"),
+  P(`CatBoost 전체 모형의 시험셋 AP는 ${f(mlFull.AP)}(유병률 ${f(mlFull.prevalence)}의 ${f(mlFull.AP_lift, 1)}배)로 인구 정보만 쓴 모형(${f(mlBase.AP)})보다 높았다. 단독 기여는 ${mlSolo[0].domain_label}(ΔAP ${f(mlSolo[0].dAP)}), ${mlSolo[1].domain_label}(${f(mlSolo[1].dAP)}) 순이었고, 고유 기여도 ${mlUniq[0].domain_label}(${f(mlUniq[0].dAP)})이 가장 컸다. ${mlUniq.every((u) => u.dAP_lo > 0) ? "모든 영역의 고유 기여 신뢰구간이 0보다 커서 H1은 지지되었다(〈그림 2〉)." : "일부 영역은 고유 기여 신뢰구간이 0을 포함하였다."} 조사설계 회귀에서 바꿀 수 있는 요인 중에서는 저작불편 "매우 불편"(${orT(orF("저작불편", "매우 불편"))}), 미충족 의료(${orT(orF("미충족 의료", "있음"))}), 식품 "자주 부족"(${orT(orF("식품안정성", "자주 부족"))})의 관련이 컸다.`),
+);
+col1(figure({ file: "v5/fig_v4_08_domains_y5.png", title: "영역별 예측 기여(PHQ-9 5점 이상)", widthIn: 5.4,
+  note: "단독 = (인구 + 영역) − 인구, 고유 = 전체 − (전체 − 영역). 시험셋 가구 부트스트랩 95% CI." }));
+col2(
+  H2("2. 운동과 함께할 때 효과가 큰 생활요인(H2)"),
+  P(`운동 요인과 일반 생활요인을 함께 충족한 집단은 모든 조합에서 둘 다 충족하지 않은 집단보다 유병률이 낮아 H2a는 지지되었다(〈그림 3〉). 확인 세트에서 걷기와 짝을 이룬 생활요인의 결합 감소는 ${walkRank.map((r) => `${NM[r.b]} ${neg(r.joint)}%p`).join(", ")} 순이었다. 걷기와 사회적 연결을 함께 충족한 집단(${pct(ws.both_pct, 0)})의 조정 유병률은 ${pct(ws.p11)}로 둘 다 아닌 집단(${pct(ws.p00)})보다 ${abs(ws.joint)}%p 낮았으며, 우울감 경험(${neg(wsMood.joint)}%p)과 PHQ-9 10점 기준(${neg(ws10.joint)}%p)에서도 같았다. 상위 세 짝의 크기는 비슷해(1위와 2위 차이 ${neg(walkTie.joint)}%p, p ${pv(walkTie.p)}) 걷기의 최고 짝을 하나로 정할 수는 없었고, 시너지는 모두 0 근처였다.`),
+  P(`1:1 조합 30개 전체에서 1~${nGenBefore}위는 모두 일반 생활요인끼리의 조합이었고, 운동이 포함된 조합의 최고 순위는 ${bestSportPair.rank_all}위(${bestSportPair.a_label} + ${bestSportPair.b_label}, ${neg(bestSportPair.joint)}%p)였다. 일반 생활요인 하나를 기준으로 8개 짝을 비교하면 운동 짝의 최고 순위는 ${Math.min(...sportBestRanks)}~${Math.max(...sportBestRanks)}위였고 1위 짝보다 결합 감소가 ${f(Math.min(...bfDiffs), 1)}~${f(Math.max(...bfDiffs), 1)}%p 작았다(〈표 2〉). 운동 사이에서는 신체활동 권고 충족 > 근력운동 > 걷기 > 중강도 이상 유산소 순이었다.`),
+  P(`운동과 짝지을 때만 특히 커지는 생활요인(H2b)은 탐색 세트의 PHQ-9 5점 대비 ${n0(D.c1_n_specs_y5)}개 중 ${n0(D.c1_n_rule_pass)}개가 후보 규칙을 통과했으나, 상위 후보 5개 모두 확인 세트에서 신뢰구간이 0을 포함하였다(가장 강한 후보 ${bestC.stratum} 층 ${NM[bestC.sport] || bestC.sport_label} + ${NM[bestC.x] || bestC.x_label}: ${neg(bestC.contrast)}%p, ${cpp(bestC.lo, bestC.hi)}, Holm p ${pv(bestC.p_holm)}; 부록 〈그림 S1〉). 따라서 H2b는 기각되었다.`),
+);
+col1(figure({ file: "v5/fig_v4_01_joint_heatmap.png", title: "운동 × 생활요인을 함께 충족할 때의 우울 증상 감소(확인 세트)", widthIn: 5.6,
+  note: "칸 값 = 둘 다 충족과 둘 다 미충족의 조정 유병률 차이(%p). 통제변수를 조정하였다." }));
+col1(table({
+  title: "일반 생활요인별 짝 순위(1:1 조합, 결합 감소 기준)",
+  head: ["기준 생활요인", "1위 짝", "2위", "3위", "4위", "운동 짝 최고 순위", "1위 대비 차이"],
+  rows: LIVES.map((x) => {
+    const r = RBF.filter((q) => q.x === x).sort((a, b) => a.rank_in_x - b.rank_in_x);
+    const nm = (q) => `${q.partner_label}${q.partner_is_sport ? "*" : ""} ${neg(q.joint)}`;
+    const t = bfTest(x);
+    return [LIFE[x], nm(r[0]), nm(r[1]), nm(r[2]), nm(r[3]), `${sportBest(RBF, x)}위`, `${neg(t.joint)} ${cpp(t.joint_lo, t.joint_hi)}`];
+  }),
+  widths: [2.1, 1.9, 1.9, 1.9, 1.9, 1.2, 1.8],
+  note: "* = 운동 요인. 값은 결합 감소(%p, 전체 표본). 1위 대비 차이 = 운동 짝 최고 − 1위 짝(양수 = 운동 짝의 감소가 작음).",
+}));
+col2(
+  H2("3. 경제적 불리와 운동 조합(H3a)"),
+  P(`확인 세트에서 걷기와 사회적 연결의 결합 감소는 소득 하위 20%에서 ${abs(p2w.value_1)}%p, 상위 20%에서 ${abs(p2w.value_2)}%p로 하위 집단에서 ${abs(p2w.contrast)}%p 더 컸다(95% CI ${cpp(p2w.lo, p2w.hi)}, Holm p ${pv(p2w.p_holm)}; 〈그림 4〉). PHQ-9 10점 기준에서도 유의하였고(${neg(p2w10.contrast)}%p, ${cpp(p2w10.lo, p2w10.hi)}), 우울감 경험에서는 같은 방향이었으나 유의하지 않았다(${neg(p2wm.contrast)}%p, ${cpp(p2wm.lo, p2wm.hi)}). 유산소, 근력운동, 권고 충족과 사회적 연결의 조합도 같은 방향이었다(차이 ${p2others.map((x) => neg(x.contrast)).join(", ")}%p). 따라서 H3a는 걷기 + 사회적 연결에서 지지되었다.`),
+  P(`30개 조합을 소득 하위·상위 20%에서 각각 추정해 소득 간 차이로 순위를 매기면(전체 표본, 탐색적; 〈표 3〉, 〈그림 5〉), 1위 ${RI[0].pair}(${neg(RI[0].gap)}%p) 다음으로 걷기 + 사회적 연결이 ${wsI.rank_gap}위(${neg(wsI.gap)}%p; 1위와 차이 p ${pv(tGap.p)})였고 상위 7개 중 ${nSportTop7}개가 운동 조합이었다. 이 운동 조합들은 소득 상위층에서 −3%p 안팎이었으나 하위층에서는 −11%p 안팎이었다. 다만 운동 조합 20개의 평균 차이(${neg(meanBy(RI, "운동+일반", "gap"))}%p)는 일반 조합 10개(${neg(meanBy(RI, "일반+일반", "gap"))}%p)와 비슷하였다. 차이를 만든 것은 짝이었다. 사회적 연결·아침식사를 포함한 조합은 소득 간 차이가 컸고 담배 미사용·칫솔질·절주와의 조합은 작았다. 사회적 연결의 짝을 소득 간 차이 순으로 보면 ${socP.map((r) => `${NM[r.partner]} ${neg(r.gap)}`).join(", ")}로, 운동은 아침식사 다음으로 큰 차이를 보이는 짝이었다. 소득 하위층은 운동과 사회적 연결의 실천율도 낮았다(〈표 1〉).`),
+);
+col1(figure({ file: "v5/fig_v4_03_income_link.png", title: "운동 + 사회적 연결의 결합 감소: 소득 하위 20% 대 상위 20%(확인 세트)", widthIn: 5.6 }));
+col1(table({
+  title: "소득 하위·상위 20%의 감소 폭 차이가 큰 조합(상위 10개)",
+  head: ["순위", "조합", "유형", "하위 20%", "상위 20%", "차이(하위 − 상위) [95% CI]"],
+  rows: RI.slice(0, 10).map((r) => ({ bold: r.a === "walk" && r.b === "social",
+    cells: [String(r.rank_gap), r.pair, r.kind === "운동+일반" ? "운동" : "일반", neg(r.low_joint), neg(r.high_joint), `${neg(r.gap)} ${cpp(r.gap_lo, r.gap_hi)}`] })),
+  widths: [0.7, 3.4, 0.9, 1.2, 1.2, 2.6],
+  note: `결합 감소(%p, 전체 표본, 탐색적). 굵은 행은 확인 세트에서 별도로 검증되었다(Holm p ${pv(p2w.p_holm)}). 운동 조합 20개의 평균 차이는 ${neg(meanBy(RI, "운동+일반", "gap"))}%p, 일반 조합 10개는 ${neg(meanBy(RI, "일반+일반", "gap"))}%p.`,
+}));
+col1(figure({ file: "v5/fig_v4_09_pair_ranks.png", title: "1:1 조합 30개의 전체 감소 순위(a)와 소득 계층 간 차이 순위(b)", widthIn: 6.4,
+  note: "주황 = 운동 포함 조합, 파랑 = 일반 생활요인끼리의 조합. (b) 채운 점 = 소득 하위 20%, 빈 점 = 상위 20%." }));
+col2(
+  H2("4. 경제적 역전점(H3b)"),
+  P(`생활요인 개수로 보면 소득 하위 20%의 조정 유병률은 0~2개 ${pct(100 * cell("income", "하위(1분위)", "0~2개").adj_prev)}에서 6개 ${pct(100 * cell("income", "하위(1분위)", "6개").adj_prev)}로, 상위 20%(${pct(100 * cell("income", "상위(5분위)", "0~2개").adj_prev)} → ${pct(100 * cell("income", "상위(5분위)", "6개").adj_prev)})보다 크게 낮아졌다(가법 상호작용 ${neg(inc.additive_pp)}%p, ${cpp(inc.additive_low, inc.additive_high)}). 하위 집단은 5개부터 생활요인이 적은 상위 집단보다 낮았고(역전 ①, ${neg(rev("income", "5개", "유리 집단 0~2개").diff_pp)}%p), 6개에서는 상위 집단 평균보다도 낮았다(역전 ②). 기초생활수급과 식품 불안정도 5개부터 역전 ①이 나타났으나 역전 ②는 없어 H3b는 부분 지지되었다(〈표 4〉, 〈그림 6〉). 생활요인 분포 차이로 설명되는 격차는 ${f(100 * dec("livelihood").share_explained, 0) === "" ? "" : `소득 ${f(100 * dec("income").share_explained, 0)}%, 수급 ${f(100 * dec("livelihood").share_explained, 0)}%, 식품 ${f(100 * dec("food").share_explained, 0)}%`}였다.`),
+);
+col1(table({
+  title: "경제 불리 지표별 역전점과 가법 상호작용",
+  head: ["지표", "역전 ①", "역전 ②", "감소 폭 불리 / 유리(%p)", "가법 상호작용 [95% CI]", "생활요인 몫"],
+  rows: [["균등화 소득 하위 vs 상위 20%", inc], ["기초생활수급", liv], ["가구 식품 불안정", foo]].map(([n, r]) => [n, r.reversal_1, r.reversal_2,
+    `${neg(r.drop_dis_pp)} / ${neg(r.drop_adv_pp)}`, `${neg(r.additive_pp)} ${cpp(r.additive_low, r.additive_high)}`, `${f(100 * dec(r.indicator).share_explained, 0)}%`]),
+  widths: [3, 1, 1, 2, 2.4, 1.2],
+  note: "생활요인 = 신체활동 권고 + 일반 생활요인 5개(0~6). 감소 폭은 0~2개에서 6개로의 조정 유병률 변화. 생활요인 몫은 연령 표준화 격차 분해.",
+}));
+col1(figure({ file: "v5/fig_v4_06_reversal_y5.png", title: "경제 집단별 건강 생활요인 개수와 우울 증상 조정 유병률", widthIn: 6.4 }));
+col2(
+  H2("5. 예측 모델(H4)"),
+  P(`우울감 경험을 결과로 학습한 모델의 시험셋 AP는 ${f(xBB.AP)}로 무작위 기준(${f(xBB.prevalence)})의 ${f(xBB.AP_lift, 1)}배였다. 불균형 보정은 도움이 되지 않았다. SMOTE-NC는 AP를 낮추었고(${f(imb("y_mood", "smotenc").dAP_vs_none, 3)}), 클래스 가중치는 AP 변화 없이 예측 확률을 부풀렸다(관측/예측 비 ${f(imb("y_mood", "balanced").OE, 2)}; 부록 〈그림 S2〉). PHQ-9 5점으로 학습한 모델은 우울감 경험을 AP ${f(xA.AP)}로 예측해 우울감 경험 모델의 ${f(xA.AP_retained_pct, 0)}%를, 반대 방향은 ${f(xB.AP_retained_pct, 0)}%를 회복하였다(〈그림 7〉). 두 모델의 SHAP 상위 10개 변수 중 ${so.top10_overlap}개가 같아 H4a는 지지되었다. 운동 조합을 지시변수로 추가하거나(ΔAP ${f(m2.dAP_vs_M1, 4)}) 특성 가중치로 강조해도(${f(m3.dAP_vs_M1, 4)}) 신뢰구간이 0을 포함해 H4b는 기각되었다(부록 〈그림 S3〉).`),
+);
+col1(figure({ file: "v5/fig_v4_04_cross_outcome.png", title: "교차 결과 예측: 학습 결과 × 평가 결과", widthIn: 5.8 }));
+col2(
+  H2("6. 가설 검증 요약"),
+  P("가설 검증 결과는 〈표 5〉와 같다."),
+);
+col1(table({
+  title: "가설 검증 요약",
+  head: ["가설", "내용", "근거", "결과"],
+  rows: [
+    ["H1", "각 영역의 독립적 관련", "모든 영역 고유 ΔAP > 0", "지지"],
+    ["H2a", "함께 충족 시 유병률이 낮다", `걷기 + 사회적 연결 ${neg(ws.joint)}%p 등 모든 조합`, "지지"],
+    ["H2b", "운동과만 시너지가 큰 생활요인", "확인 세트 후보 5개 모두 0 포함", "기각"],
+    ["H3a", "불리 집단에서 감소가 더 크다", `걷기 + 사회적 연결 차이 ${neg(p2w.contrast)}%p, Holm p ${pv(p2w.p_holm)}`, "지지"],
+    ["H3b", "역전점이 있다", "역전 ① 세 지표 모두 5개, 역전 ② 소득만", "부분 지지"],
+    ["H4a", "다른 우울 지표도 예측", `교차 회복 ${f(xA.AP_retained_pct, 0)}~${f(xB.AP_retained_pct, 0)}%, SHAP 7/10 공통`, "지지"],
+    ["H4b", "운동 조합 강조 시 성능 향상", "ΔAP 신뢰구간 0 포함", "기각"],
+  ],
+  widths: [0.8, 3.2, 4.4, 1.2],
+}));
+
+// ================================================================ Ⅴ. 논의
+col2(
+  H1("Ⅴ. 논의"),
+  P("이 연구의 결과는 네 가지로 요약된다. 첫째, 운동은 가장 강한 짝이 아니었다. 1:1 조합에서 운동이 포함된 조합은 금연·사회적 연결·아침식사·칫솔질끼리의 조합보다 감소 폭이 작았고, 운동과 짝지을 때만 특별히 커지는 생활요인도 확인되지 않았다. 결합 감소는 두 요인 각각의 관련을 더한 값에 가까우므로, 이는 운동 지표 하나와 우울의 관련이 다른 생활요인보다 작다는 뜻이다."),
+  P("둘째, 그럼에도 운동은 다른 생활요인과 겹치지 않고 독립적으로 더해졌다. 금연과 사회적 연결을 이미 실천하는 사람도 운동을 더하면 유병률이 추가로 낮을 수 있다. 운동 사이에서는 유산소와 근력운동을 함께한 경우가 가장 컸으나, 성인의 약 5명 중 1명만 이 기준을 충족하였다."),
+  P("셋째, 운동 조합의 가치는 형평성에서 드러났다. 걷기와 사회적 연결의 조합은 소득 하위층에서 감소 폭이 상위층의 약 3배였고 별도 확인 세트에서 검증되었다. 소득 간 차이가 큰 조합의 상위권도 운동 + 사회적 연결·아침식사가 차지하였다. 이는 생활요인 개수에서 본 역전점과 가법 상호작용을 운동 조합 수준에서 다시 보여 주며, 자원이 부족한 집단에서 하나의 자원이 더 큰 이점을 준다는 자원 대체 가설(Ross & Mirowsky, 2006)과 일치한다. 다만 형평성의 핵심은 사회적 연결과 규칙적 식사였고, 운동은 그 효과를 키우는 짝이었다. 기초생활수급·식품 불안정 집단은 생활요인을 모두 실천해도 유리 집단 평균에 이르지 못했고 생활요인으로 설명되는 격차도 3분의 1 이하여서, 근본 원인 이론(Link & Phelan, 1995)이 말하는 구조적 격차가 남는다."),
+  P("넷째, PHQ-9 대신 우울감 경험을 결과로 해도 모델링이 가능했고, 두 결과의 모델은 같은 위험요인을 사용하였다. 결과 지표를 바꾸어도 결론이 크게 달라지지 않는다는 뜻이다. 다만 우울감 경험도 설문 한 문항이어서 증상을 직접 묻는 것이 더 정확하다는 한계는 남는다. 이 모델의 쓰임은 PHQ-9를 대신하는 것이 아니라, 증상을 묻지 않고 생활 정보만으로 위험군을 찾고 관련 요인을 확인하는 데 있다."),
+  P("이 연구의 한계는 다음과 같다. 횡단면 자료이므로 우울하지 않은 사람이 운동과 사회 활동을 더 잘 실천하는 역인과를 배제할 수 없다. 모든 변수가 자기보고이고, 신체활동 문항은 업무 중 활동을 포함한다(Holtermann et al., 2018). 소득 간 차이는 가법 척도의 비교이므로 기저 유병률이 높은 하위층에서 커지는 부분이 있으나, 같은 하위층에서도 금연·칫솔질 조합은 차이가 작아 이것만으로는 설명되지 않는다. 30개 조합의 순위는 탐색적 분석이며, 확인 세트에서 검증된 것은 걷기 + 사회적 연결의 소득 차이이다."),
+);
+
+// ================================================================ Ⅵ. 결론 및 제언
+col2(
+  H1("Ⅵ. 결론 및 제언"),
+  P("운동은 우울 증상과 관련된 생활요인 가운데 가장 강한 요인은 아니었지만 다른 생활습관과 겹치지 않고 더해졌으며, 사회적 연결·규칙적 식사와 함께할 때 경제적으로 불리한 집단에서 관련이 크게 커졌다. 운동의 가치는 단독 효과의 크기보다, 사회적 연결과 묶여 취약계층과의 우울 격차를 좁힐 가능성에 있다. 이를 바탕으로 스포츠 분야에 다음을 제언한다."),
+  item("첫째,", "운동을 사람과 묶는다. 지자체 건강 걷기 사업과 생활체육 프로그램에 모임·동행 요소(걷기 동호회, 이웃 걷기 모임)를 기본으로 넣는다."),
+  item("둘째,", "취약계층을 우선한다. 저소득층은 운동과 사회적 연결의 실천율이 낮으면서 같은 실천의 감소 폭은 컸으므로, 저소득층·수급 가구가 많은 지역에 무료·근거리 프로그램을 우선 배치한다."),
+  item("셋째,", "운동만 강조하지 않는다. 운동 프로그램 안에서 식사·금연·구강 관리 안내를 함께 제공한다."),
+  item("넷째,", "걷기로 시작해 근력운동을 더하는 단계적 구성을 쓴다.", { after: 80 }),
+  P("후속 연구에서는 종단 자료로 인과 방향을 확인하고, 함께 걷기 프로그램을 취약계층에 적용한 중재 연구로 효과를 검증할 필요가 있다."),
+  ...(DRAFT ? [H3("생성형 AI 활용 고지"),
+    P([{ t: "분석 코드 작성과 원고 초안 작성에 생성형 AI(Anthropic Claude)를 활용하였으며, 저자들이 모든 분석 결과와 문장을 검토·수정하였다.", size: SZ.note }, HL(" [수업 규정 확인 후 최종본 포함 여부 결정]")])] : []),
+);
+
+// ================================================================ 참고문헌·Abstract·부록
+col2(
+  H1("참고문헌"),
+  ...REFS_KO.map(refPara),
+  ...REFS_EN.map(refPara),
+);
+onePage(
+  center([{ t: "ABSTRACT", b: true, font: HEAD_FONT, size: 22 }], { after: 80 }),
+  center([{ t: ETITLE, b: true, size: 19 }], { after: 80, line: 280 }),
+  center([DRAFT ? HL("[Author names in English]") : { t: "Kim, Daeyoung · Lee, Yeram · Jeong, Seungyeop · Chae, Yeonji · Choi, Jaehoon" }], { after: 40 }),
+  center([{ t: "Division of Global Sport Industry, Hankuk University of Foreign Studies", i: true, size: 17 }], { after: 160 }),
+  para([{ t: `This study examined which healthy habits, when combined with exercise, are associated with lower depressive-symptom prevalence and whether these associations are larger among economically disadvantaged adults. We analyzed ${n0(y5.n)} adults in the 2025 Korea Community Health Survey; the primary outcome was PHQ-9 ≥ 5 (weighted ${pct(y5.weighted_pct)}). For 30 one-to-one combinations of four exercise and five lifestyle factors, survey-weighted logistic models gave adjusted prevalences; candidates were searched in an exploration set and tested once in a household-separated confirmation set with Holm correction. Meeting both walking and social-connection criteria was associated with ${abs(ws.joint)} percentage points lower prevalence, a difference of ${abs(p2w.value_1)} points in the lowest income quintile versus ${abs(p2w.value_2)} in the highest (Holm p ${pv(p2w.p_holm)}). Exercise-containing pairs ranked no higher than ${bestSportPair.rank_all}th in overall reduction and no exercise-specific synergy was confirmed, yet ${nSportTop7} of the 7 pairs with the largest income difference contained exercise, paired with social connection or regular breakfast. Disadvantaged adults meeting five or more healthy factors had lower prevalence than advantaged adults meeting few. Exercise was not the strongest habit, but it added independently and its value lay in equity, supporting group-walking programs that prioritize disadvantaged communities.`, size: SZ.abs }],
+    { noIndent: true, indent: { left: 400, right: 400 }, line: 270, after: 80 }),
+  para([{ t: "Keywords: ", b: true, size: SZ.abs }, { t: "depressive symptoms, exercise, walking, social connection, health equity, Korea Community Health Survey", size: SZ.abs }],
+    { noIndent: true, indent: { left: 400, right: 400 }, after: 200 }),
+);
+col1(
+  center([{ t: "부록", b: true, font: HEAD_FONT, size: 22 }], { before: 200, after: 80 }),
+  ...table({
+    label: "표 S1.", title: "탐색 세트 후보와 확인 세트 결과(운동 특이 시너지 대비)",
+    head: ["층", "운동", "생활요인", "탐색 대비", "확인 대비 [95% CI]", "Holm p"],
+    rows: c5.map((r) => {
+      const e = D.c1_candidates.find((x) => x.stratum === r.stratum && x.sport === r.sport && x.x === r.x);
+      return [r.stratum, r.sport_label, r.x_label, neg(e.contrast, 2), `${neg(r.contrast, 2)} ${cpp(r.lo, r.hi, 2)}`, pv(r.p_holm).replace("= ", "")];
+    }),
+    widths: [1.2, 2.2, 1.8, 1.2, 2.4, 1],
+    note: `탐색 세트에서 시도한 대비 ${n0(D.c1_n_specs)}개는 모두 기록하였다(outputs/v4/reports/c1_specs.csv).`,
+  }),
+  ...figure({ label: "그림 S1.", file: "v5/fig_v4_02_spec_curve.png", title: "운동 특이 시너지 대비의 명세 곡선(탐색)과 후보의 확인 세트 추정", widthIn: 6.4,
+    note: "(a) 탐색 세트에서 시도한 대비 전체(파랑 = 95% CI가 0을 포함하지 않음, 주황 = 후보). (b) 후보 5개의 확인 세트 추정." }),
+  ...figure({ label: "그림 S2.", file: "v5/fig_v4_05_imbalance.png", title: "불균형 처리 방법별 시험셋 AP와 보정", widthIn: 5.8 }),
+  ...figure({ label: "그림 S3.", file: "v5/fig_v4_07_weighted_models.png", title: "운동 조합을 강조한 예측 모델의 시험셋 AP", widthIn: 5.8 }),
+);
+
+// ================================================================ 문서
+const hf = J.headerFooter(RUNNING_EVEN, RUNNING_ODD, DRAFT ? "[검토용 초안]" : "");
+const doc = new Document({
+  creator: "Depression_ActivityNetwork_Capstone", title: TITLE, evenAndOddHeaderAndFooters: true,
+  styles: { default: { document: { run: { font: J.famOf(J.BODY_FONT, false), size: SZ.body } } } },
+  sections: J.sections(BLOCKS, hf),
+});
+const file = path.join(__dirname, `manuscript_v5_${MODE}.docx`);
+Packer.toBuffer(doc).then((buf) => {
+  fs.writeFileSync(file, buf);
+  const c = J.counts();
+  console.log(`생성: ${path.relative(process.cwd(), file)} (표 ${c.tables}개, 그림 ${c.figures}개, 참고문헌 ${REFS_KO.length + REFS_EN.length}편)`);
+});

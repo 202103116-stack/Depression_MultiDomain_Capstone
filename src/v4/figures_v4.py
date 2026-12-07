@@ -5,6 +5,9 @@
 """
 from __future__ import annotations
 
+import os
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -19,9 +22,28 @@ SHORT = {"walk": "걷기", "aerobic": "중강도 이상 유산소", "strength": 
 BLUE, ORANGE, GREEN = PALETTE[0], PALETTE[1], PALETTE[2]
 
 
+# 논문용(PAPER_FIG=1): 그림 안의 해석형 제목을 빼고 패널 라벨만 남기며, 글꼴을 표·그림 제목과 같은 KoPub돋움으로 바꿔 paper/figures/v5에 저장
+PAPER = os.environ.get("PAPER_FIG") == "1"
+OUT = V4_FIG.parents[2] / "paper" / "figures" / "v5" if PAPER else V4_FIG
+
+
+def _title(ax, text, **kw):
+    if not PAPER:
+        return ax.set_title(text, **kw)
+    if text.startswith("("):
+        return ax.set_title(re.split(r":| — ", text)[0], **kw)
+    if ":" in text and len(text) < 25:
+        return ax.set_title(text, **kw)
+
+
+def _suptitle(fig, text, **kw):
+    if not PAPER:
+        fig.suptitle(text, **kw)
+
+
 def save(fig, name):
-    V4_FIG.mkdir(parents=True, exist_ok=True)
-    fig.savefig(V4_FIG / name)
+    OUT.mkdir(parents=True, exist_ok=True)
+    fig.savefig(OUT / name, dpi=200 if PAPER else None)
 
 
 def fig_joint_heatmap(plt):
@@ -44,7 +66,7 @@ def fig_joint_heatmap(plt):
     ax.grid(False)
     cb = fig.colorbar(im, ax=ax, shrink=0.8)
     cb.set_label("결합 감소(%p, 클수록 진함)")
-    ax.set_title("운동 × 생활요인을 함께 충족할 때의 우울 증상 감소 — 확인 세트, PHQ-9 ≥ 5", loc="left")
+    _title(ax, "운동 × 생활요인을 함께 충족할 때의 우울 증상 감소 — 확인 세트, PHQ-9 ≥ 5", loc="left")
     fig.tight_layout()
     save(fig, "fig_v4_01_joint_heatmap.png")
     plt.close(fig)
@@ -69,7 +91,7 @@ def fig_spec_curve(plt):
     a1.set_xlabel(f"탐색 세트에서 시도한 명세 {len(s)}개 (층 9 × 운동 정의 7 × 생활요인 8), 대비 크기 순")
     a1.set_ylabel("스포츠 특이 시너지 대비(%p)\n음수 = 스포츠와 짝지을 때 더 줄어듦")
     a1.legend(loc="upper left", fontsize=9)
-    a1.set_title("(a) 탐색: 시도한 모든 명세", loc="left")
+    _title(a1, "(a) 탐색: 시도한 모든 명세", loc="left")
     lab = [f"{st} · {SHORT.get(sp, LABEL.get(sp, sp))}+{SHORT[xx]}" for st, sp, xx in zip(conf.stratum, conf.sport, conf.x)]
     y = np.arange(len(conf))
     a2.hlines(y, conf.lo, conf.hi, color=ORANGE, lw=2)
@@ -78,7 +100,7 @@ def fig_spec_curve(plt):
     a2.set_yticks(y, lab, fontsize=8)
     a2.invert_yaxis()
     a2.set_xlabel("확인 세트 대비(%p) · 95% CI")
-    a2.set_title("(b) 확인: 후보 5개 모두 0 포함", loc="left")
+    _title(a2, "(b) 확인: 후보 5개 모두 0 포함", loc="left")
     fig.tight_layout()
     save(fig, "fig_v4_02_spec_curve.png")
     plt.close(fig)
@@ -109,7 +131,7 @@ def fig_income_link(plt):
     ax.set_xlim(None, 4)
     ax.set_xlabel("함께 충족 시 우울 증상 감소(%p, 둘 다 충족 - 둘 다 아님) · 95% CI")
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2, fontsize=9)
-    ax.set_title("운동 + 사회적 연결의 감소 폭은 소득 하위 20%에서 더 크다 — 확인 세트, PHQ-9 ≥ 5", loc="left")
+    _title(ax, "운동 + 사회적 연결의 감소 폭은 소득 하위 20%에서 더 크다 — 확인 세트, PHQ-9 ≥ 5", loc="left")
     fig.tight_layout()
     save(fig, "fig_v4_03_income_link.png")
     plt.close(fig)
@@ -131,8 +153,8 @@ def fig_cross(plt):
         ax.set_xticks(x, [f"{lab[t]}로 학습" for t in ["y5", "y_mood"]])
         ax.set_ylim(0, max(q.AP_hi) * 1.3)
         ax.set_ylabel("시험셋 AP · 95% CI")
-        ax.set_title(f"평가: {lab[ev]}", loc="left")
-    fig.suptitle("다른 결과로 학습한 모델도 자기 결과 모델 AP의 92~93%를 회복한다 (괄호 = 회복률)", x=0.01, ha="left",
+        _title(ax, f"평가: {lab[ev]}", loc="left")
+    _suptitle(fig, "다른 결과로 학습한 모델도 자기 결과 모델 AP의 92~93%를 회복한다 (괄호 = 회복률)", x=0.01, ha="left",
                  fontsize=12, fontweight="bold")
     fig.tight_layout()
     save(fig, "fig_v4_04_cross_outcome.png")
@@ -155,10 +177,10 @@ def fig_imbalance(plt):
         if col == "OE":
             ax.axhline(1, color=INK, ls="--", lw=0.8)
         ax.set_xticks(range(3), mlab)
-        ax.set_title(title, loc="left")
+        _title(ax, title, loc="left")
         if k == 0:
             ax.legend(fontsize=8)
-    fig.suptitle("불균형 보정은 AP를 높이지 못하고 예측 확률을 왜곡한다 — 시험셋", x=0.01, ha="left", fontsize=12, fontweight="bold")
+    _suptitle(fig, "불균형 보정은 AP를 높이지 못하고 예측 확률을 왜곡한다 — 시험셋", x=0.01, ha="left", fontsize=12, fontweight="bold")
     fig.tight_layout()
     save(fig, "fig_v4_05_imbalance.png")
     plt.close(fig)
@@ -189,7 +211,7 @@ def fig_reversal(plt):
         ax.text(len(bins) - 1, it.adv_avg_prev * 100, f"{al} 평균 {it.adv_avg_prev * 100:.1f}%", va="top", ha="right", fontsize=8)
         ax.set_xticks(x, bins)
         ax.set_xlabel("충족한 건강 생활요인 수 (신체활동 권고 + 5개)")
-        ax.set_title(f"({'abc'[k]}) {title} — 역전 ① {it.reversal_1}, ② {it.reversal_2}, 가법 {it.additive_pp:+.1f}%p", loc="left", fontsize=10)
+        _title(ax, f"({'abc'[k]}) {title} — 역전 ① {it.reversal_1}, ② {it.reversal_2}, 가법 {it.additive_pp:+.1f}%p", loc="left", fontsize=10)
         ax.legend(fontsize=8, loc="upper right")
     axes[0].set_ylabel("조정 유병률(%) · 95% CI, PHQ-9 ≥ 5")
     fig.tight_layout()
@@ -211,7 +233,7 @@ def fig_weighted(plt):
     ax.invert_yaxis()
     ax.set_xlim(m.AP_lo.min() - 0.01, m.AP_hi.max() + 0.06)
     ax.set_xlabel("시험셋 AP · 95% CI (PHQ-9 ≥ 5)")
-    ax.set_title("스포츠 조합에 가중치를 준 모델의 예측 성능", loc="left")
+    _title(ax, "스포츠 조합에 가중치를 준 모델의 예측 성능", loc="left")
     fig.tight_layout()
     save(fig, "fig_v4_07_weighted_models.png")
     plt.close(fig)
@@ -233,7 +255,7 @@ def fig_domains(plt):
     ax.invert_yaxis()
     ax.set_xlabel("ΔAP · 95% CI (CatBoost, 시험셋, PHQ-9 ≥ 5)")
     ax.legend(fontsize=9)
-    ax.set_title("영역별 예측 기여 — 단독 = 인구 + 영역, 고유 = 전체 - 영역", loc="left")
+    _title(ax, "영역별 예측 기여 — 단독 = 인구 + 영역, 고유 = 전체 - 영역", loc="left")
     fig.tight_layout()
     save(fig, "fig_v4_08_domains_y5.png")
     plt.close(fig)
@@ -255,7 +277,7 @@ def fig_pair_ranks(plt):
     a1.set_yticks(y, [f"{i}. {s}" for i, s in zip(t.rank_all, lab(t))], fontsize=8.5)
     a1.invert_yaxis()
     a1.set_xlabel("둘 다 충족 시 감소(%p) · 95% CI — 전체")
-    a1.set_title("(a) 전체: 운동 조합(주황)은 최고 8위", loc="left")
+    _title(a1, "(a) 전체: 운동 조합(주황)은 최고 8위", loc="left")
     y = np.arange(len(g))
     col = np.where(g.kind == "운동+일반", ORANGE, BLUE)
     a2.hlines(y, g.low_joint, g.high_joint, color="#c9c9c9", lw=3, zorder=1)
@@ -267,9 +289,9 @@ def fig_pair_ranks(plt):
     a2.invert_yaxis()
     a2.set_xlim(None, 1.5)
     a2.set_xlabel("둘 다 충족 시 감소(%p) — 오른쪽 숫자 = 하위 - 상위 차이")
-    a2.set_title("(b) 소득 차이 순: 2~7위가 모두 운동 조합", loc="left")
+    _title(a2, "(b) 소득 차이 순: 2~7위가 모두 운동 조합", loc="left")
     a2.legend(loc="lower left", fontsize=8)
-    fig.suptitle("1:1 생활요인 조합 30쌍의 우울 증상 감소(PHQ-9 ≥ 5, 전체 표본) — 주황 = 운동 포함 조합", x=0.01, ha="left",
+    _suptitle(fig, "1:1 생활요인 조합 30쌍의 우울 증상 감소(PHQ-9 ≥ 5, 전체 표본) — 주황 = 운동 포함 조합", x=0.01, ha="left",
                  fontsize=13, fontweight="bold")
     fig.tight_layout()
     save(fig, "fig_v4_09_pair_ranks.png")
@@ -278,6 +300,8 @@ def fig_pair_ranks(plt):
 
 def main():
     plt = setup_matplotlib()
+    if PAPER:
+        plt.rcParams["font.family"] = "KoPubWorldDotum Light"
     for fn in (fig_joint_heatmap, fig_spec_curve, fig_income_link, fig_cross, fig_imbalance, fig_reversal, fig_weighted, fig_domains,
                fig_pair_ranks):
         try:

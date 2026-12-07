@@ -1,0 +1,45 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="연구 모형" id="model-v5">
+    <mxGraphModel dx="1000" dy="620" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="900" pageHeight="560" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="lm" value="&lt;b&gt;조절변수&lt;/b&gt;" style="text;html=1;align=center;verticalAlign=bottom;fontFamily=함초롬바탕;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="330" y="10" width="240" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="m" value="경제 수준(소득 하위 20% vs 상위 20%)" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;fillColor=#FFFFFF;fontFamily=함초롬바탕;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="300" y="40" width="300" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="lx" value="&lt;b&gt;독립변수&lt;/b&gt;" style="text;html=1;align=center;verticalAlign=bottom;fontFamily=함초롬바탕;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="40" y="150" width="240" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="x" value="생활요인 2개 조합(1:1, 30쌍)&lt;br&gt;운동 4개&lt;br&gt;(걷기, 유산소, 근력운동, 권고 충족)&lt;br&gt;일반 생활요인 5개&lt;br&gt;(담배 미사용, 절주, 아침식사,&lt;br&gt;사회적 연결, 저녁 칫솔질)" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;fillColor=#FFFFFF;fontFamily=함초롬바탕;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="10" y="180" width="300" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="ly" value="&lt;b&gt;종속변수&lt;/b&gt;" style="text;html=1;align=center;verticalAlign=bottom;fontFamily=함초롬바탕;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="620" y="175" width="240" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="y" value="우울 증상&lt;br&gt;PHQ-9 ≥ 5" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;fillColor=#FFFFFF;fontFamily=함초롬바탕;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="590" y="205" width="300" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="lc" value="&lt;b&gt;통제변수&lt;/b&gt;" style="text;html=1;align=center;verticalAlign=bottom;fontFamily=함초롬바탕;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="330" y="400" width="240" height="25" as="geometry" />
+        </mxCell>
+        <mxCell id="c" value="인구사회학적 특성, 경제 상태,&lt;br&gt;신체건강 상태" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;strokeColor=#000000;fillColor=#FFFFFF;fontFamily=함초롬바탕;fontSize=12;" vertex="1" parent="1">
+          <mxGeometry x="300" y="430" width="300" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="xy" value="&lt;b&gt;H2&lt;/b&gt;" style="edgeStyle=none;html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#000000;fontFamily=함초롬바탕;fontSize=13;labelPosition=center;verticalLabelPosition=bottom;verticalAlign=top;" edge="1" parent="1" source="x" target="y">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="mod" value="&lt;b&gt;H3&lt;/b&gt;" style="edgeStyle=none;html=1;endArrow=block;endFill=1;strokeWidth=1.5;strokeColor=#000000;fontFamily=함초롬바탕;fontSize=13;labelPosition=right;align=left;" edge="1" parent="1" source="m">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="450" y="248" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="cy" value="" style="edgeStyle=none;html=1;endArrow=block;endFill=1;strokeWidth=1.5;strokeColor=#000000;dashed=1;exitX=1;exitY=0.5;" edge="1" parent="1" source="c" target="y">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
