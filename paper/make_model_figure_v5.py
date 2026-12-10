@@ -1,7 +1,7 @@
 """v5 연구모형: H2 조합 분석과 H3a 소득에 따른 관련성 차이(인과 DAG 아님).
 
 실행: python paper/make_model_figure_v5.py
-산출: paper/figures/v5/fig_model.png (흑백, 400 dpi)
+산출: paper/figures/v5/fig_model.png (흑백, 400 dpi, KoPubWorld바탕)
 정의: src/v4/ranking_v4.py, combo_v4.py, combo_patterns_v4.py에 대응.
 기존 fig_model.drawio는 이 스크립트가 생성하거나 갱신하지 않는다.
 """
@@ -18,16 +18,17 @@ OUT = Path(__file__).resolve().parent / "figures" / "v5"
 INK = "#151515"
 
 
+REG, BOLD = "KoPubWorldBatang Light", "KoPubWorldBatang Bold"  # 원고 본문과 같은 KoPub 바탕 (이전 v5 모형도와 동일)
+
+
 def configure_font():
-    """원고용 글꼴 우선, macOS·Linux·Windows의 한글 글꼴도 지원."""
+    """원고와 같은 KoPubWorld바탕을 쓴다. 다른 글꼴로 대체하지 않는다(양식 통일)."""
     available = {f.name for f in font_manager.fontManager.ttflist}
-    for name in ("KoPubWorldDotum Medium", "KoPubWorldDotum Light",
-                 "Apple SD Gothic Neo", "AppleGothic", "NanumGothic",
-                 "Noto Sans CJK KR", "Malgun Gothic"):
-        if name in available:
-            plt.rcParams.update({"font.family": name, "axes.unicode_minus": False})
-            return name
-    raise RuntimeError("KoPubWorldDotum 또는 Noto Sans CJK KR 등의 한글 글꼴이 필요합니다.")
+    missing = [n for n in (REG, BOLD) if n not in available]
+    if missing:
+        raise RuntimeError(f"글꼴 설치 필요: {missing} (KoPubWorld 바탕체, 한국출판인회의 무료 배포)")
+    plt.rcParams.update({"font.family": REG, "axes.unicode_minus": False})
+    return f"{REG} / {BOLD}"
 
 
 def main():
@@ -42,11 +43,11 @@ def main():
 
     def text(x, y, value, size=13, bold=False, bounds=None):
         t = ax.text(x, y, value, fontsize=size, color=INK, ha="center", va="center",
-                    fontweight="bold" if bold else "normal", linespacing=1.25)
+                    fontfamily=BOLD if bold else REG, linespacing=1.35)
         labels.append((t, bounds))
 
     def frame(x, y, w, h, dashed=False, shade=False):
-        ax.add_patch(Rectangle((x, y), w, h, facecolor="#f4f4f4" if shade else "white",
+        ax.add_patch(Rectangle((x, y), w, h, facecolor="white",
                                edgecolor=INK, linewidth=1.15,
                                linestyle=(0, (5, 3)) if dashed else "-", zorder=0))
         return (x, y, x+w, y+h)
