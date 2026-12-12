@@ -32,3 +32,8 @@ presentation/design/reference/
 
 # 제3자 논문 원문(공개 저장소에 올리지 않음)
 머신러닝을 활용한 서울시 스포츠 시설 매출액 예측 모델 개발.pdf
+
+# 발표용 사진(출처·이용허락 미확인) 및 사진이 들어간 발표자료 — 로컬 보관, 팀원에게는 직접 전달
+presentation/assets/final/photo_*.jpg
+presentation/final_*_photo.pptx
+presentation/final_*_photo.pdf
